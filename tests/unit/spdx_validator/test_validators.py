@@ -449,6 +449,105 @@ class TestSemanticValidator:
         assert len(result.messages) > 0
         assert any("unknown related SPDX ID" in msg.message for msg in result.messages)
 
+    def test_document_describes_satisfies_describes_requirement(self) -> None:
+        """documentDescribes is the JSON shorthand for DESCRIBES relationships."""
+        data = {
+            "SPDXID": "SPDXRef-DOCUMENT",
+            "name": "MyProduct-v1.0.0-SBOM",
+            "packages": [
+                {"SPDXID": "SPDXRef-Package", "name": "p", "filesAnalyzed": False}
+            ],
+            "documentDescribes": ["SPDXRef-Package"],
+        }
+
+        result = SemanticValidator().validate(data)
+
+        assert result.semantic_valid
+        assert result.messages == []
+
+    def test_document_describes_entries_must_exist(self) -> None:
+        """documentDescribes IDs are checked like DESCRIBES relationship targets."""
+        data = {
+            "SPDXID": "SPDXRef-DOCUMENT",
+            "name": "MyProduct-v1.0.0-SBOM",
+            "documentDescribes": ["SPDXRef-NonExistent"],
+        }
+
+        result = SemanticValidator().validate(data)
+
+        assert [msg.rule_id for msg in result.messages] == [
+            "semantic_invalid_related_spdx_id_reference"
+        ]
+        assert "SPDXRef-NonExistent" in result.messages[0].message
+
+    @pytest.mark.parametrize("described", [[], [""], "SPDXRef-Package", [None]])
+    def test_empty_or_malformed_document_describes_does_not_describe(
+        self, described: object
+    ) -> None:
+        """An empty or malformed documentDescribes still lacks a DESCRIBES."""
+        data = {
+            "SPDXID": "SPDXRef-DOCUMENT",
+            "name": "MyProduct-v1.0.0-SBOM",
+            "packages": [
+                {"SPDXID": "SPDXRef-Package", "name": "p", "filesAnalyzed": False}
+            ],
+            "documentDescribes": described,
+        }
+
+        result = SemanticValidator().validate(data)
+
+        assert [msg.rule_id for msg in result.messages] == [
+            "semantic_describes_required"
+        ]
+
+    def test_described_by_the_document_satisfies_describes_requirement(self) -> None:
+        """``<element> DESCRIBED_BY SPDXRef-DOCUMENT`` is the inverse of DESCRIBES."""
+        data = {
+            "SPDXID": "SPDXRef-DOCUMENT",
+            "name": "MyProduct-v1.0.0-SBOM",
+            "packages": [
+                {"SPDXID": "SPDXRef-Package", "name": "p", "filesAnalyzed": False}
+            ],
+            "relationships": [
+                {
+                    "spdxElementId": "SPDXRef-Package",
+                    "relationshipType": "DESCRIBED_BY",
+                    "relatedSpdxElement": "SPDXRef-DOCUMENT",
+                }
+            ],
+        }
+
+        result = SemanticValidator().validate(data)
+
+        assert result.semantic_valid
+        assert result.messages == []
+
+    def test_described_by_another_element_is_not_a_document_description(
+        self,
+    ) -> None:
+        """DESCRIBED_BY only counts when its target is the document itself."""
+        data = {
+            "SPDXID": "SPDXRef-DOCUMENT",
+            "name": "MyProduct-v1.0.0-SBOM",
+            "packages": [
+                {"SPDXID": "SPDXRef-A", "name": "a", "filesAnalyzed": False},
+                {"SPDXID": "SPDXRef-B", "name": "b", "filesAnalyzed": False},
+            ],
+            "relationships": [
+                {
+                    "spdxElementId": "SPDXRef-A",
+                    "relationshipType": "DESCRIBED_BY",
+                    "relatedSpdxElement": "SPDXRef-B",
+                }
+            ],
+        }
+
+        result = SemanticValidator().validate(data)
+
+        assert [msg.rule_id for msg in result.messages] == [
+            "semantic_describes_required"
+        ]
+
     def test_non_dict_package_does_not_hide_other_semantic_errors(self) -> None:
         """Test malformed packages do not discard other semantic errors."""
         invalid_data = {

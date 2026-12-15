@@ -25,6 +25,38 @@ from spdx_validator.models import (
 PACKAGE_VERIFICATION_CODE_PATTERN = re.compile(r"[0-9a-fA-F]{40}")
 
 
+def relationships_with_document_describes(
+    spdx_data: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Return the document's relationships with ``documentDescribes`` expanded.
+
+    The SPDX 2.3 JSON format lets a document list what it describes in the
+    top-level ``documentDescribes`` array. Each entry is equivalent to a
+    ``DESCRIBES`` relationship from the document, so it is returned as one.
+
+    Args:
+        spdx_data: Parsed SPDX JSON document as dictionary.
+
+    Returns:
+        The ``relationships`` array followed by one ``DESCRIBES``
+        relationship per ``documentDescribes`` entry.
+    """
+    relationships = list(spdx_data.get("relationships", []))
+    described = spdx_data.get("documentDescribes", [])
+    if isinstance(described, list):
+        document_id = spdx_data.get("SPDXID", "SPDXRef-DOCUMENT")
+        relationships.extend(
+            {
+                "spdxElementId": document_id,
+                "relationshipType": "DESCRIBES",
+                "relatedSpdxElement": element_id,
+            }
+            for element_id in described
+            if isinstance(element_id, str) and element_id
+        )
+    return relationships
+
+
 class JsonSchemaValidator:
     """Validates SPDX JSON documents against the official SPDX 2.3 JSON Schema."""
 
@@ -236,9 +268,15 @@ class SemanticValidator:
 
         # Check for required DESCRIBES relationship efficiently
         # Same logic as the original OWL approach but much faster
-        relationships = spdx_data.get("relationships", [])
+        relationships = relationships_with_document_describes(spdx_data)
+        document_id = spdx_data.get("SPDXID", "SPDXRef-DOCUMENT")
         has_describes = any(
-            rel.get("relationshipType") == "DESCRIBES" for rel in relationships
+            rel.get("relationshipType") == "DESCRIBES"
+            or (
+                rel.get("relationshipType") == "DESCRIBED_BY"
+                and rel.get("relatedSpdxElement") == document_id
+            )
+            for rel in relationships
         )
 
         if not has_describes:

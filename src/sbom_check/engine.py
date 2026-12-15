@@ -37,6 +37,7 @@ from sbom_check.models import (
 )
 from spdx_validator.engine import ValidationEngine
 from spdx_validator.models import DEFAULT_FILES_ANALYZED
+from spdx_validator.validators import relationships_with_document_describes
 
 if TYPE_CHECKING:
     from sbom_check.config.models import SbomCheckConfig
@@ -878,7 +879,7 @@ class SbomCheckEngine:
         self, sbom_data: dict[str, Any], result: SbomCheckResult
     ) -> None:
         """Validate relationship requirements."""
-        relationships = sbom_data.get("relationships", [])
+        relationships = relationships_with_document_describes(sbom_data)
         rel_config = self.config.relationship_requirements
 
         if rel_config.no_isolated_elements:
@@ -886,10 +887,17 @@ class SbomCheckEngine:
             # This is a simplified check - full implementation would be more complex
             document_id = sbom_data.get("SPDXID", "SPDXRef-DOCUMENT")
 
-            # Check for DESCRIBES relationship from document
+            # Check for a relationship saying the document describes something:
+            # DESCRIBES from the document or the inverse DESCRIBED_BY to it.
             has_describes = any(
-                rel.get("spdxElementId") == document_id
-                and rel.get("relationshipType") == "DESCRIBES"
+                (
+                    rel.get("spdxElementId") == document_id
+                    and rel.get("relationshipType") == "DESCRIBES"
+                )
+                or (
+                    rel.get("relatedSpdxElement") == document_id
+                    and rel.get("relationshipType") == "DESCRIBED_BY"
+                )
                 for rel in relationships
             )
 

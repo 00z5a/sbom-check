@@ -510,6 +510,71 @@ def test_validate_relationship_requirements():
     assert "DESCRIBES" in errors[0].message
 
 
+def test_validate_relationship_requirements_accepts_document_describes():
+    """documentDescribes is equivalent to a DESCRIBES relationship."""
+    engine = SbomCheckEngine()
+    result = SbomCheckResult(overall_valid=True, spdx_valid=True, profile_valid=True)
+    spdx_data = {
+        "SPDXID": "SPDXRef-DOCUMENT",
+        "documentDescribes": ["SPDXRef-Package"],
+        "relationships": [],
+    }
+
+    engine._validate_relationship_requirements(spdx_data, result)
+
+    assert not result.messages
+
+
+def test_validate_relationship_requirements_accepts_described_by_document():
+    """``<element> DESCRIBED_BY <document>`` is the inverse of DESCRIBES."""
+    engine = SbomCheckEngine()
+    result = SbomCheckResult(overall_valid=True, spdx_valid=True, profile_valid=True)
+    spdx_data = {
+        "SPDXID": "SPDXRef-DOCUMENT",
+        "relationships": [
+            {
+                "spdxElementId": "SPDXRef-Package",
+                "relationshipType": "DESCRIBED_BY",
+                "relatedSpdxElement": "SPDXRef-DOCUMENT",
+            }
+        ],
+    }
+
+    engine._validate_relationship_requirements(spdx_data, result)
+
+    assert not result.messages
+
+
+def test_validate_relationship_requirements_rejects_empty_document_describes():
+    """An empty documentDescribes does not satisfy the requirement."""
+    engine = SbomCheckEngine()
+    result = SbomCheckResult(overall_valid=True, spdx_valid=True, profile_valid=True)
+    spdx_data = {"SPDXID": "SPDXRef-DOCUMENT", "documentDescribes": []}
+
+    engine._validate_relationship_requirements(spdx_data, result)
+
+    assert [msg.rule_id for msg in result.messages] == [
+        "missing_describes_relationship"
+    ]
+
+
+def test_validate_dict_accepts_document_describes(sample_valid_spdx_document):
+    """A document that uses documentDescribes passes core and profile checks."""
+    sample_valid_spdx_document["documentDescribes"] = [
+        relationship["relatedSpdxElement"]
+        for relationship in sample_valid_spdx_document.pop("relationships")
+    ]
+
+    result = SbomCheckEngine().validate_dict(sample_valid_spdx_document)
+
+    assert result.spdx_valid
+    assert result.profile_valid
+    assert result.overall_valid
+    assert not any(
+        message.severity == ValidationSeverity.ERROR for message in result.messages
+    )
+
+
 def test_validate_custom_rules():
     """Test custom rules validation."""
     engine = SbomCheckEngine()
